@@ -429,12 +429,12 @@ async def registrar_interaccion_estres(mensaje: str, puntaje: int, nivel: str,
         return (await cur.fetchone())[0]
 
 
-async def registrar_validacion_ia_estres(lectura_id: int, nivel_ia: str):
-    """Etapa IA de la deteccion hibrida: guarda el nivel del LLM y lo adopta como nivel final."""
+async def registrar_validacion_ia_estres(lectura_id: int, nivel_ia: str, emocion: str | None = None):
+    """Etapa IA de la deteccion hibrida: guarda el nivel y la emocion del LLM y adopta su nivel como final."""
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute(
-            "UPDATE interacciones_estres SET nivel_ia = ?, nivel = ?, metodo = 'hibrido' WHERE id = ?",
-            (nivel_ia, nivel_ia, lectura_id),
+            "UPDATE interacciones_estres SET nivel_ia = ?, emocion_ia = ?, nivel = ?, metodo = 'hibrido' WHERE id = ?",
+            (nivel_ia, emocion, nivel_ia, lectura_id),
         )
         await db.commit()
 

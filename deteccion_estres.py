@@ -10,11 +10,13 @@ presion con los SLA de tiempo de espera.
 Metodo HIBRIDO en dos etapas:
   1. LEXICO (inmediato, explicable): puntaje por palabras de urgencia,
      signos de exclamacion y mayusculas excesivas -> nivel bajo/medio/alto.
-  2. IA (LLM local, en segundo plano): los mensajes que el lexico no
-     clasifica con claridad (puntaje 0-3) se validan con el LLM, que
-     reconoce presion expresada sin palabras clave ("no doy abasto con
-     tantas ordenes") o falsos positivos ("necesito 2 donoso"). El nivel
-     final es el de la IA; si el LLM no esta disponible, queda el lexico.
+     Es la lectura provisional y el respaldo si la IA no esta disponible.
+  2. IA (LLM local, en segundo plano): TODOS los mensajes pasan por el LLM,
+     que interpreta el sentido completo del texto y su estado emocional:
+     no solo la urgencia ("apurense"), tambien el animo del trabajador
+     ("estoy triste", "tuve un mal dia", "ya no doy mas", "no doy abasto").
+     Devuelve el nivel de carga (bajo/medio/alto) y la emocion predominante.
+     El nivel final de la lectura es el que asigna la IA.
 """
 import re
 
@@ -78,38 +80,48 @@ def analizar_mensaje(texto: str) -> dict:
 
 
 # ---------------------------------------------------------------
-# Etapa 2: validacion con IA (LLM local)
+# Etapa 2: analisis con IA (LLM local) de TODOS los mensajes
 # ---------------------------------------------------------------
 NIVELES = ("bajo", "medio", "alto")
-PUNTAJE_MAX_AMBIGUO = 3   # de 4 en adelante el lexico ya es concluyente (alto)
+EMOCIONES = ("calma", "alegria", "apuro", "preocupacion", "cansancio",
+             "tristeza", "frustracion", "enojo")
 
 
 def requiere_validacion_ia(analisis: dict, texto: str) -> bool:
-    """El LLM solo revisa los casos que el lexico no resuelve con claridad."""
-    return analisis["puntaje"] <= PUNTAJE_MAX_AMBIGUO and len(texto.strip()) >= 8
+    """Todo mensaje con contenido pasa por la IA (se omiten solo los vacios)."""
+    return len(texto.strip()) >= 2
 
 
 def prompt_clasificacion(texto: str) -> str:
     return (
-        "Eres un analista de carga de trabajo en un restaurante. Clasifica el nivel de "
-        "estres o presion que expresa el siguiente mensaje que un trabajador escribio "
-        "en el chat interno del restaurante.\n"
-        "- bajo: tono tranquilo, rutinario o consulta normal.\n"
-        "- medio: apuro, insistencia o preocupacion moderada.\n"
-        "- alto: urgencia fuerte, frustracion, enojo o sensacion de no dar abasto.\n"
+        "Eres un analista de bienestar y carga de trabajo en un restaurante. Lee el "
+        "siguiente mensaje que un trabajador escribio en el chat interno y evalua su "
+        "estado: no solo la urgencia del trabajo, tambien su animo (tristeza, cansancio, "
+        "un mal dia, frustracion, enojo, sentir que no da abasto).\n"
+        "Nivel de carga o estres:\n"
+        "- bajo: tranquilo, neutral, rutinario o positivo.\n"
+        "- medio: apuro, insistencia, preocupacion, cansancio o desanimo leve.\n"
+        "- alto: urgencia fuerte, frustracion, enojo, tristeza marcada, agotamiento "
+        "o sensacion de no poder mas.\n"
+        "Emocion predominante (una de): calma, alegria, apuro, preocupacion, cansancio, "
+        "tristeza, frustracion, enojo.\n"
         f'Mensaje: "{texto}"\n'
-        'Responde UNICAMENTE con JSON: {"nivel": "bajo"} o {"nivel": "medio"} o {"nivel": "alto"}'
+        'Responde UNICAMENTE con JSON, por ejemplo: {"nivel": "medio", "emocion": "cansancio"}'
     )
 
 
-def clasificar_con_ia(texto: str, llm) -> str | None:
-    """Devuelve 'bajo'/'medio'/'alto' segun el LLM, o None si no responde bien."""
+def clasificar_con_ia(texto: str, llm) -> dict | None:
+    """Devuelve {"nivel": bajo/medio/alto, "emocion": ...} segun el LLM, o None."""
     import json
     try:
         salida = llm.invoke(prompt_clasificacion(texto)).strip().strip("`")
         if salida.lower().startswith("json"):
             salida = salida[4:].strip()
-        nivel = str(json.loads(salida).get("nivel", "")).strip().lower()
+        datos = json.loads(salida)
+        nivel = str(datos.get("nivel", "")).strip().lower()
+        emocion = str(datos.get("emocion", "")).strip().lower()
     except Exception:
         return None
-    return nivel if nivel in NIVELES else None
+    if nivel not in NIVELES:
+        return None
+    return {"nivel": nivel, "emocion": emocion if emocion in EMOCIONES else None}

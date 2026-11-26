@@ -3,7 +3,8 @@ aplicar_migracion_v9.py
 -------------------------
 Deteccion de estres HIBRIDA (lexico + IA): agrega a 'interacciones_estres'
   - nivel_ia : nivel que asigno el LLM local al validar el mensaje (o NULL)
-  - metodo   : 'lexico' (solo reglas) o 'hibrido' (reglas + validacion IA)
+  - emocion_ia : emocion predominante segun el LLM (tristeza, cansancio, ...)
+  - metodo   : 'lexico' (solo reglas) o 'hibrido' (reglas + analisis IA)
 Las filas existentes no cambian (quedan como metodo 'lexico').
 
 Idempotente: si las columnas ya existen, no hace nada.
@@ -20,6 +21,8 @@ def main():
     if "nivel_ia" not in columnas:
         cur.execute("ALTER TABLE interacciones_estres ADD COLUMN nivel_ia TEXT "
                     "CHECK (nivel_ia IS NULL OR nivel_ia IN ('bajo','medio','alto'))")
+    if "emocion_ia" not in columnas:
+        cur.execute("ALTER TABLE interacciones_estres ADD COLUMN emocion_ia TEXT")
     if "metodo" not in columnas:
         cur.execute("ALTER TABLE interacciones_estres ADD COLUMN metodo TEXT NOT NULL DEFAULT 'lexico'")
     con.commit()

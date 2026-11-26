@@ -269,9 +269,10 @@
             Segun el puntaje: <span class="text-emerald-400 font-bold">Baja = 0–1</span>,
             <span class="text-amber-400 font-bold">Media = 2–3</span>,
             <span class="text-indigo-300 font-bold">Alta = 4 o mas</span>.
-            <b>Deteccion hibrida:</b> cuando ese puntaje no es concluyente (0 a 3), el <b>LLM local</b> revisa el
-            mensaje en segundo plano y el nivel final es el que asigna la IA (reconoce presion expresada sin
-            palabras clave). Si la IA no esta disponible, se mantiene el nivel por puntaje.
+            <b>Deteccion hibrida:</b> ese puntaje es la lectura inmediata. Luego el <b>LLM local</b> analiza
+            <b>cada mensaje completo</b> en segundo plano: la urgencia y tambien el animo del trabajador
+            (tristeza, cansancio, un mal dia, frustracion, enojo), y el nivel final es el que asigna la IA,
+            junto con la emocion predominante. Si la IA no esta disponible, se mantiene el nivel por puntaje.
             Es el mismo criterio (agente de analisis de chat) que ves en el panel SLA, por eso los totales cuadran.
         </div>
 

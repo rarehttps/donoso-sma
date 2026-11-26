@@ -446,18 +446,19 @@ async def _responder_disponibilidad(pregunta: str) -> str:
 
 
 async def _validar_estres_con_ia(lectura_id: int, texto: str, nivel_lexico: str):
-    """Etapa 2 de la deteccion de estres: el LLM local revisa el mensaje.
-    Espera a que termine la respuesta del chat en curso para no competir
-    con ella por el modelo."""
+    """Etapa 2 de la deteccion de estres: el LLM local analiza el mensaje
+    completo (urgencia y estado de animo). Espera a que termine la respuesta
+    del chat en curso para no competir con ella por el modelo."""
     try:
         async with _turno_chat:
-            nivel_ia = await asyncio.to_thread(clasificar_con_ia, texto, llm_extraccion())
-        if nivel_ia is None:
+            resultado = await asyncio.to_thread(clasificar_con_ia, texto, llm_extraccion())
+        if resultado is None:
             return  # sin IA disponible: queda el nivel lexico
-        await db.registrar_validacion_ia_estres(lectura_id, nivel_ia)
+        nivel_ia, emocion = resultado["nivel"], resultado["emocion"]
+        await db.registrar_validacion_ia_estres(lectura_id, nivel_ia, emocion)
         monitor.registrar_actividad_agente(
-            "mesero", "Valido con IA el nivel de estres",
-            f"lexico={nivel_lexico} -> IA={nivel_ia}: \"{texto[:60]}\"")
+            "mesero", "Analizo con IA el estado del trabajador",
+            f"lexico={nivel_lexico} -> IA={nivel_ia}" + (f" ({emocion})" if emocion else "") + f": \"{texto[:60]}\"")
         if nivel_ia != nivel_lexico:
             alertas_sobrecarga.evaluar_en_segundo_plano()
     except Exception as e:
@@ -478,8 +479,9 @@ async def procesar_mensaje(pregunta: str, llm, usuario_id: int | None = None) ->
             pregunta, analisis["puntaje"], analisis["nivel"], analisis["palabras_detectadas"],
             usuario_id=usuario_id,
         )
-        # DETECCION HIBRIDA: si el lexico no es concluyente, el LLM local
-        # valida el mensaje en segundo plano (no retrasa la respuesta del chat).
+        # DETECCION HIBRIDA: el lexico da una lectura inmediata y el LLM local
+        # analiza el mensaje completo (urgencia y animo) en segundo plano,
+        # sin retrasar la respuesta del chat.
         if lectura_id and requiere_validacion_ia(analisis, pregunta):
             asyncio.create_task(_validar_estres_con_ia(lectura_id, pregunta, analisis["nivel"]))
         # ALERTAS DE SOBRECARGA: con cada nueva lectura se revisa si el equipo
