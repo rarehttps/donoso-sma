@@ -297,14 +297,14 @@ async def autenticar(username: str, password: str) -> dict | None:
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         cur = await db.execute(
-            "SELECT id, nombre, rol, username, password_hash FROM usuarios "
-            "WHERE username = ? AND activo = 1",
+            "SELECT * FROM usuarios WHERE username = ? AND activo = 1",
             (username,),
         )
         row = await cur.fetchone()
     if not row or not auth.verificar(password, row["password_hash"]):
         return None
-    return {"id": row["id"], "nombre": row["nombre"], "rol": row["rol"], "username": row["username"]}
+    return {"id": row["id"], "nombre": row["nombre"], "rol": row["rol"], "username": row["username"],
+            "sucursal_id": row["sucursal_id"] if "sucursal_id" in row.keys() else None}
 
 
 async def exportar_pedidos_csv() -> str:
@@ -1180,3 +1180,118 @@ async def porciones_por_plato() -> list[dict]:
             "limitante": lim["insumo"],
         })
     return resultado
+
+
+# ---------------------------------------------------------------
+# SUCURSALES (personal e inventario propio de cada una)
+# ---------------------------------------------------------------
+async def listar_sucursales() -> list[dict]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute("SELECT id, nombre FROM sucursales ORDER BY id")
+        return [dict(r) for r in await cur.fetchall()]
+
+
+async def resumen_sucursales() -> list[dict]:
+    """Una fila por sucursal: personal, pedidos, ventas, carga mental e insumos bajos."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT s.id, s.nombre, "
+            " (SELECT COUNT(*) FROM usuarios u WHERE u.sucursal_id = s.id AND u.activo = 1) AS trabajadores, "
+            " (SELECT COUNT(*) FROM pedidos p JOIN usuarios u ON u.id = p.usuario_id WHERE u.sucursal_id = s.id) AS pedidos, "
+            " (SELECT COALESCE(SUM(p.total), 0) FROM pedidos p JOIN usuarios u ON u.id = p.usuario_id "
+            "   WHERE u.sucursal_id = s.id AND p.estado = 'pagado') AS ventas, "
+            " (SELECT COUNT(*) FROM interacciones_estres ie JOIN usuarios u ON u.id = ie.usuario_id WHERE u.sucursal_id = s.id) AS lecturas, "
+            " (SELECT COUNT(*) FROM interacciones_estres ie JOIN usuarios u ON u.id = ie.usuario_id "
+            "   WHERE u.sucursal_id = s.id AND ie.nivel = 'alto') AS lecturas_alta, "
+            " (SELECT COUNT(*) FROM stock_sucursal ss WHERE ss.sucursal_id = s.id AND ss.stock_actual <= ss.stock_minimo) AS insumos_bajos "
+            "FROM sucursales s ORDER BY s.id")
+        filas = [dict(r) for r in await cur.fetchall()]
+        cur = await db.execute("SELECT sucursal_id, rol, COUNT(*) FROM usuarios WHERE sucursal_id IS NOT NULL AND activo = 1 "
+                               "GROUP BY sucursal_id, rol")
+        por_rol = {}
+        for sid, rol, n in await cur.fetchall():
+            por_rol.setdefault(sid, {})[rol] = n
+    for f in filas:
+        f["ventas"] = round(float(f["ventas"]), 2)
+        f["pct_alta"] = round(100 * f["lecturas_alta"] / f["lecturas"], 1) if f["lecturas"] else 0.0
+        f["por_rol"] = por_rol.get(f["id"], {})
+    return filas
+
+
+async def detalle_sucursal(sucursal_id: int) -> dict | None:
+    """Personal (con sus indicadores) e inventario propio de una sucursal."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute("SELECT id, nombre FROM sucursales WHERE id = ?", (sucursal_id,))
+        suc = await cur.fetchone()
+        if not suc:
+            return None
+        cur = await db.execute(
+            "SELECT u.id, u.nombre, u.username, u.rol, u.activo, "
+            " (SELECT COUNT(*) FROM pedidos p WHERE p.usuario_id = u.id) AS pedidos, "
+            " (SELECT COUNT(*) FROM interacciones_estres ie WHERE ie.usuario_id = u.id) AS lecturas, "
+            " (SELECT COUNT(*) FROM interacciones_estres ie WHERE ie.usuario_id = u.id AND ie.nivel = 'alto') AS lecturas_alta "
+            "FROM usuarios u WHERE u.sucursal_id = ? "
+            "ORDER BY CASE u.rol WHEN 'mesero' THEN 1 WHEN 'cocinero' THEN 2 WHEN 'almacenero' THEN 3 ELSE 4 END, u.nombre",
+            (sucursal_id,))
+        personal = [dict(r) for r in await cur.fetchall()]
+        cur = await db.execute(
+            "SELECT i.id AS insumo_id, i.nombre, i.unidad_medida, ss.stock_actual, ss.stock_minimo, i.fecha_vencimiento "
+            "FROM stock_sucursal ss JOIN insumos i ON i.id = ss.insumo_id WHERE ss.sucursal_id = ? ORDER BY i.nombre",
+            (sucursal_id,))
+        inventario = [dict(r) for r in await cur.fetchall()]
+    for p in personal:
+        p["pct_alta"] = round(100 * p["lecturas_alta"] / p["lecturas"], 1) if p["lecturas"] else 0.0
+    for i in inventario:
+        i["stock_actual"] = round(float(i["stock_actual"]), 2)
+    return {"id": suc["id"], "nombre": suc["nombre"], "personal": personal, "inventario": inventario}
+
+
+async def inventario_sucursal(sucursal_id: int) -> list[dict]:
+    """Mismo formato que obtener_todos_insumos(), pero con el stock de una sucursal."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute(
+            "SELECT i.nombre, i.unidad_medida, ROUND(ss.stock_actual, 2) AS stock_actual, ss.stock_minimo, i.fecha_vencimiento "
+            "FROM stock_sucursal ss JOIN insumos i ON i.id = ss.insumo_id WHERE ss.sucursal_id = ? ORDER BY i.nombre",
+            (sucursal_id,))
+        return [dict(r) for r in await cur.fetchall()]
+
+
+async def actualizar_stock_sucursal(sucursal_id: int, nombre_insumo: str, nuevo_stock: float) -> None:
+    """Cambia el stock de un insumo en una sucursal (el total general se recalcula solo)."""
+    if nuevo_stock < 0:
+        raise ValueError("El stock no puede ser negativo")
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            "UPDATE stock_sucursal SET stock_actual = ? "
+            "WHERE sucursal_id = ? AND insumo_id = (SELECT id FROM insumos WHERE nombre = ?)",
+            (nuevo_stock, sucursal_id, nombre_insumo))
+        if cur.rowcount != 1:
+            raise ValueError(f"Insumo no encontrado en la sucursal: {nombre_insumo}")
+        await db.commit()
+
+
+async def nombre_sucursal(sucursal_id: int | None) -> str | None:
+    if not sucursal_id:
+        return None
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("SELECT nombre FROM sucursales WHERE id = ?", (sucursal_id,))
+        fila = await cur.fetchone()
+        return fila[0] if fila else None
+
+
+async def asignar_sucursal(usuario_id: int, sucursal_id: int | None) -> None:
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("UPDATE usuarios SET sucursal_id = ? WHERE id = ? AND rol != 'admin'", (sucursal_id, usuario_id))
+        await db.commit()
+
+
+async def personal_sin_sucursal() -> list[dict]:
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        cur = await db.execute("SELECT id, nombre, username, rol FROM usuarios "
+                               "WHERE sucursal_id IS NULL AND rol != 'admin' AND activo = 1 ORDER BY nombre")
+        return [dict(r) for r in await cur.fetchall()]

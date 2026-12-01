@@ -59,6 +59,7 @@ async def lifespan(app: FastAPI):
     import aplicar_migracion_v7
     import aplicar_migracion_v8
     import aplicar_migracion_v9
+    import aplicar_migracion_v10
     aplicar_migracion_v3.main()
     aplicar_migracion_v4.main()
     aplicar_migracion_v5.main()
@@ -66,6 +67,7 @@ async def lifespan(app: FastAPI):
     aplicar_migracion_v7.main()
     aplicar_migracion_v8.main()
     aplicar_migracion_v9.main()
+    aplicar_migracion_v10.main()
     await db.sembrar_credenciales_demo()
     await db.sembrar_usuarios_demo()
 
@@ -1131,10 +1133,16 @@ async def api_almacen_historial(q: str = "novedades del almacen"):
 
 
 @app.get("/api/almacen/inventario")
-async def api_almacen_inventario():
+async def api_almacen_inventario(request: Request):
     """Inventario COMPLETO: todos los insumos con su cantidad actual, minimo,
-    unidad y vencimiento. Es lo que faltaba mostrar en el panel."""
-    return {"insumos": await db.obtener_todos_insumos()}
+    unidad y vencimiento. Quien trabaja en una sucursal ve el almacen de SU
+    sucursal; el administrador ve el inventario general (suma de las tres)."""
+    sesion = _usuario_actual(request) or {}
+    sucursal_id = sesion.get("sucursal_id")
+    if sucursal_id:
+        return {"insumos": await db.inventario_sucursal(sucursal_id),
+                "sucursal": await db.nombre_sucursal(sucursal_id)}
+    return {"insumos": await db.obtener_todos_insumos(), "sucursal": None}
 
 
 @app.get("/api/almacen/prediccion")
@@ -1153,9 +1161,16 @@ async def api_almacen_stock(request: Request):
         nuevo = float(body.get("stock_actual"))
     except (TypeError, ValueError):
         return {"ok": False, "error": "Cantidad invalida"}
+    sesion = _usuario_actual(request) or {}
+    sucursal_id = sesion.get("sucursal_id")
     try:
-        await db.actualizar_stock_insumo(nombre, nuevo)
-        monitor.registrar_evento("info", f"Stock actualizado: {nombre} -> {nuevo}", origen="almacen")
+        if sucursal_id:
+            await db.actualizar_stock_sucursal(sucursal_id, nombre, nuevo)
+            donde = await db.nombre_sucursal(sucursal_id)
+        else:
+            await db.actualizar_stock_insumo(nombre, nuevo)   # general: se reparte entre sucursales
+            donde = "general"
+        monitor.registrar_evento("info", f"Stock actualizado ({donde}): {nombre} -> {nuevo}", origen="almacen")
         return {"ok": True}
     except Exception as e:
         return {"ok": False, "error": str(e)}
@@ -1812,6 +1827,52 @@ async def api_admin_menu_plantilla(request: Request):
 
 
 # ---- Gestion de usuarios (delegar permisos) ----
+@app.get("/api/admin/sucursales")
+async def api_admin_sucursales(request: Request):
+    usuario, err = _admin_o_403(request)
+    if err:
+        return err
+    return {"sucursales": await db.resumen_sucursales(), "sin_sucursal": await db.personal_sin_sucursal()}
+
+
+@app.get("/api/admin/sucursales/{sucursal_id}")
+async def api_admin_sucursal_detalle(sucursal_id: int, request: Request):
+    usuario, err = _admin_o_403(request)
+    if err:
+        return err
+    detalle = await db.detalle_sucursal(sucursal_id)
+    if not detalle:
+        return JSONResponse(status_code=404, content={"ok": False, "error": "Sucursal no encontrada"})
+    return detalle
+
+
+@app.post("/api/admin/sucursales/{sucursal_id}/stock")
+async def api_admin_sucursal_stock(sucursal_id: int, request: Request):
+    usuario, err = _admin_o_403(request)
+    if err:
+        return err
+    body = await request.json()
+    try:
+        nuevo = float(body.get("stock_actual"))
+        await db.actualizar_stock_sucursal(sucursal_id, body.get("nombre"), nuevo)
+    except (TypeError, ValueError) as e:
+        return {"ok": False, "error": str(e) or "Cantidad invalida"}
+    monitor.registrar_evento("info", f"Stock de sucursal {sucursal_id} actualizado: {body.get('nombre')} -> {nuevo}", origen="admin")
+    return {"ok": True}
+
+
+@app.post("/api/admin/usuarios/{usuario_id}/sucursal")
+async def api_admin_usuario_sucursal(usuario_id: int, request: Request):
+    usuario, err = _admin_o_403(request)
+    if err:
+        return err
+    body = await request.json()
+    sid = body.get("sucursal_id")
+    sid = int(sid) if sid not in (None, "", 0, "0") else None
+    await db.asignar_sucursal(usuario_id, sid)
+    return {"ok": True}
+
+
 @app.get("/api/admin/usuarios")
 async def api_admin_usuarios(request: Request):
     usuario, err = _admin_o_403(request)

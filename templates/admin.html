@@ -40,6 +40,9 @@
         <button id="tab-alertas" onclick="verTab('alertas')" class="tab px-4 py-2 text-sm font-bold border-b-2 border-transparent text-stone-400 hover:text-stone-200">
             <i class="fa-solid fa-bell mr-1"></i>Alertas<span id="badge-alertas" class="hidden ml-1.5 text-[10px] px-1.5 py-0.5 rounded-full bg-red-600 text-white"></span>
         </button>
+        <button id="tab-sucursales" onclick="verTab('sucursales')" class="tab px-4 py-2 text-sm font-bold border-b-2 border-transparent text-stone-400 hover:text-stone-200">
+            <i class="fa-solid fa-store mr-1"></i>Sucursales
+        </button>
     </div>
 </div>
 
@@ -391,6 +394,44 @@
         </div>
     </section>
 
+    <!-- ================= SUCURSALES ================= -->
+    <section id="sec-sucursales" class="hidden">
+        <p class="text-sm text-stone-400 mb-4 max-w-3xl">
+            Cada sucursal tiene su propio personal y su propio almacen. Elige una sucursal para ver quienes trabajan
+            ahi, sus indicadores y su inventario. Las demas pestañas siguen mostrando la vista general (las tres juntas).
+        </p>
+        <div id="suc-tarjetas" class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-5"></div>
+        <div id="suc-sin" class="hidden bg-amber-950/40 border border-amber-800/60 rounded-xl p-4 mb-5 text-sm"></div>
+        <div id="suc-detalle" class="hidden">
+            <div class="flex items-center justify-between flex-wrap gap-2 mb-3">
+                <h2 class="text-lg font-bold text-amber-300"><i class="fa-solid fa-store mr-2"></i><span id="suc-titulo"></span></h2>
+                <div class="flex gap-1 bg-stone-900 border border-stone-800 rounded-lg p-1 text-xs font-bold">
+                    <button id="suc-sub-personal" onclick="verSubSucursal('personal')" class="px-3 py-1.5 rounded bg-amber-600 text-white">Personal</button>
+                    <button id="suc-sub-inventario" onclick="verSubSucursal('inventario')" class="px-3 py-1.5 rounded text-stone-400">Inventario y stock</button>
+                </div>
+            </div>
+            <div id="suc-panel-personal" class="bg-stone-900 border border-stone-800 rounded-xl overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead><tr class="text-stone-500 border-b border-stone-800 text-xs">
+                        <th class="text-left py-2 px-3">Trabajador</th><th class="text-left py-2 px-2">Usuario</th><th class="text-left py-2 px-2">Rol</th>
+                        <th class="text-right py-2 px-2">Pedidos</th><th class="text-right py-2 px-2">Lecturas</th><th class="text-right py-2 px-2">% carga alta</th>
+                        <th class="text-left py-2 px-3">Sucursal</th>
+                    </tr></thead>
+                    <tbody id="suc-tbody-personal"></tbody>
+                </table>
+            </div>
+            <div id="suc-panel-inventario" class="hidden bg-stone-900 border border-stone-800 rounded-xl overflow-x-auto">
+                <table class="w-full text-sm">
+                    <thead><tr class="text-stone-500 border-b border-stone-800 text-xs">
+                        <th class="text-left py-2 px-3">Insumo</th><th class="text-right py-2 px-2">Stock</th><th class="text-center py-2 px-2">Unidad</th>
+                        <th class="text-right py-2 px-2">Minimo</th><th class="text-left py-2 px-2">Vence</th><th class="text-center py-2 px-2">Estado</th><th class="py-2 px-2"></th>
+                    </tr></thead>
+                    <tbody id="suc-tbody-inventario"></tbody>
+                </table>
+            </div>
+        </div>
+    </section>
+
     <!-- ================= ALERTAS DE SOBRECARGA ================= -->
     <section id="sec-alertas" class="hidden">
         <div class="flex items-start justify-between flex-wrap gap-3 mb-4">
@@ -416,7 +457,7 @@
     // ---------- pestanas ----------
     function verTab(t) {
         _tabActivo = t;
-        ['agentes', 'carta', 'insumos', 'usuarios', 'carga', 'alertas'].forEach(x => {
+        ['agentes', 'carta', 'insumos', 'usuarios', 'carga', 'alertas', 'sucursales'].forEach(x => {
             document.getElementById('sec-' + x).classList.toggle('hidden', x !== t);
             const b = document.getElementById('tab-' + x);
             const activo = x === t;
@@ -428,6 +469,116 @@
         if (t === 'usuarios') cargarUsuarios();
         if (t === 'carga') cargarCargaMental();
         if (t === 'alertas') cargarAlertas();
+        if (t === 'sucursales') cargarSucursales();
+    }
+
+    // ---------- SUCURSALES ----------
+    const ROL_NOMBRE = { mesero: 'Mesero', cocinero: 'Cocinero', almacenero: 'Almacenero', cajero: 'Cajero' };
+    let _sucursales = [], _sucActual = null, _sucInventario = [], _sucSub = 'personal';
+    const _esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    async function cargarSucursales() {
+        try {
+            const d = await (await fetch('/api/admin/sucursales', { cache: 'no-store' })).json();
+            if (d.error) { smaToast(d.error, 'error'); return; }
+            _sucursales = d.sucursales || [];
+            document.getElementById('suc-tarjetas').innerHTML = _sucursales.map(s => {
+                const roles = ['mesero', 'cocinero', 'almacenero', 'cajero'].filter(r => (s.por_rol || {})[r])
+                    .map(r => `${s.por_rol[r]} ${(ROL_NOMBRE[r] || r).toLowerCase()}${s.por_rol[r] > 1 ? 's' : ''}`).join(' · ');
+                const activo = _sucActual === s.id;
+                return `<button onclick="verSucursal(${s.id})" class="text-left bg-stone-900 border ${activo ? 'border-amber-500' : 'border-stone-800 hover:border-stone-600'} rounded-xl p-4 transition">
+                    <div class="flex items-center justify-between"><span class="font-bold text-stone-100"><i class="fa-solid fa-store mr-2 text-amber-400"></i>${_esc(s.nombre)}</span>
+                        <span class="text-xs text-stone-500">${s.trabajadores} trabajadores</span></div>
+                    <div class="text-[11px] text-stone-500 mt-1">${_esc(roles)}</div>
+                    <div class="grid grid-cols-3 gap-2 mt-3 text-center">
+                        <div><div class="text-lg font-bold text-stone-100">${s.pedidos.toLocaleString('es-PE')}</div><div class="text-[10px] text-stone-500 uppercase">Pedidos</div></div>
+                        <div><div class="text-lg font-bold text-stone-100">S/ ${Math.round(s.ventas).toLocaleString('es-PE')}</div><div class="text-[10px] text-stone-500 uppercase">Ventas</div></div>
+                        <div><div class="text-lg font-bold ${s.pct_alta >= 25 ? 'text-red-400' : 'text-emerald-400'}">${s.pct_alta}%</div><div class="text-[10px] text-stone-500 uppercase">Carga alta</div></div>
+                    </div>
+                    ${s.insumos_bajos ? `<div class="text-[11px] text-red-400 mt-2"><i class="fa-solid fa-triangle-exclamation mr-1"></i>${s.insumos_bajos} insumo(s) bajo el minimo</div>` : ''}
+                </button>`;
+            }).join('');
+            const sin = d.sin_sucursal || [];
+            const caja = document.getElementById('suc-sin');
+            caja.classList.toggle('hidden', !sin.length);
+            caja.innerHTML = sin.length ? `<b class="text-amber-300"><i class="fa-solid fa-user-clock mr-1"></i>Personal sin sucursal asignada:</b> ` +
+                sin.map(u => `<span class="inline-flex items-center gap-1 mr-3 mt-1">${_esc(u.nombre)} (${_esc(ROL_NOMBRE[u.rol] || u.rol)})
+                    <select onchange="moverTrabajador(${u.id}, this.value)" class="bg-stone-800 border border-stone-700 rounded text-xs px-1 py-0.5">
+                    <option value="">Asignar…</option>${_sucursales.map(s => `<option value="${s.id}">${_esc(s.nombre)}</option>`).join('')}</select></span>`).join('') : '';
+            if (_sucActual) verSucursal(_sucActual, true); else if (_sucursales.length) verSucursal(_sucursales[0].id, true);
+        } catch (e) { smaToast('No se pudieron cargar las sucursales: ' + e.message, 'error'); }
+    }
+
+    function verSubSucursal(sub) {
+        _sucSub = sub;
+        ['personal', 'inventario'].forEach(x => {
+            document.getElementById('suc-panel-' + x).classList.toggle('hidden', x !== sub);
+            document.getElementById('suc-sub-' + x).className = 'px-3 py-1.5 rounded ' + (x === sub ? 'bg-amber-600 text-white' : 'text-stone-400');
+        });
+    }
+
+    async function verSucursal(id, silencioso) {
+        _sucActual = id;
+        try {
+            const d = await (await fetch('/api/admin/sucursales/' + id, { cache: 'no-store' })).json();
+            if (d.error) { smaToast(d.error, 'error'); return; }
+            document.getElementById('suc-detalle').classList.remove('hidden');
+            document.getElementById('suc-titulo').textContent = d.nombre;
+            document.querySelectorAll('#suc-tarjetas > button').forEach((b, i) => {
+                const sel = _sucursales[i] && _sucursales[i].id === id;
+                b.classList.toggle('border-amber-500', sel); b.classList.toggle('border-stone-800', !sel);
+            });
+            document.getElementById('suc-tbody-personal').innerHTML = d.personal.length ? d.personal.map(p => `
+                <tr class="border-b border-stone-800/60 hover:bg-stone-800/30">
+                    <td class="py-2 px-3 text-stone-200 font-medium">${_esc(p.nombre)}${p.activo ? '' : ' <span class="text-[10px] text-stone-500">(inactivo)</span>'}</td>
+                    <td class="py-2 px-2 text-stone-500 font-mono text-xs">${_esc(p.username || '')}</td>
+                    <td class="py-2 px-2 text-stone-400">${_esc(ROL_NOMBRE[p.rol] || p.rol)}</td>
+                    <td class="py-2 px-2 text-right text-stone-300">${p.pedidos}</td>
+                    <td class="py-2 px-2 text-right text-stone-300">${p.lecturas}</td>
+                    <td class="py-2 px-2 text-right ${p.pct_alta >= 25 ? 'text-red-400' : 'text-stone-300'}">${p.pct_alta}%</td>
+                    <td class="py-2 px-3"><select onchange="moverTrabajador(${p.id}, this.value)" class="bg-stone-800 border border-stone-700 rounded text-xs px-1 py-0.5">
+                        ${_sucursales.map(s => `<option value="${s.id}" ${s.id === id ? 'selected' : ''}>${_esc(s.nombre)}</option>`).join('')}</select></td>
+                </tr>`).join('') : '<tr><td colspan="7" class="py-4 text-center text-stone-600">Sin personal asignado.</td></tr>';
+            _sucInventario = d.inventario;
+            document.getElementById('suc-tbody-inventario').innerHTML = d.inventario.map((i, idx) => {
+                const [txt, cls] = i.stock_actual <= i.stock_minimo ? ['Bajo', 'bg-red-950 text-red-400 border-red-800']
+                    : i.stock_actual <= i.stock_minimo * 1.5 ? ['Ajustado', 'bg-yellow-950 text-yellow-400 border-yellow-800']
+                    : ['OK', 'bg-green-950 text-green-400 border-green-800'];
+                return `<tr class="border-b border-stone-800/60 hover:bg-stone-800/30">
+                    <td class="py-2 px-3 text-stone-200 font-medium">${_esc(i.nombre)}</td>
+                    <td class="py-2 px-2 text-right"><input id="suc-inv-${idx}" type="number" step="0.01" min="0" value="${i.stock_actual}"
+                        class="w-24 bg-stone-800 border border-stone-700 rounded px-2 py-1 text-right text-stone-100 focus:border-amber-600 outline-none"></td>
+                    <td class="py-2 px-2 text-center text-stone-500">${_esc(i.unidad_medida)}</td>
+                    <td class="py-2 px-2 text-right text-stone-500">${i.stock_minimo}</td>
+                    <td class="py-2 px-2 text-stone-500">${_esc(i.fecha_vencimiento || '—')}</td>
+                    <td class="py-2 px-2 text-center"><span class="text-[10px] px-2 py-0.5 rounded-full border ${cls}">${txt}</span></td>
+                    <td class="py-2 px-2 text-center"><button onclick="guardarStockSucursal(${idx})" class="text-xs bg-amber-600 hover:bg-amber-500 px-2 py-1 rounded font-bold" title="Guardar"><i class="fa-solid fa-floppy-disk"></i></button></td>
+                </tr>`;
+            }).join('');
+            verSubSucursal(_sucSub);
+        } catch (e) { if (!silencioso) smaToast('No se pudo cargar la sucursal: ' + e.message, 'error'); }
+    }
+
+    async function guardarStockSucursal(idx) {
+        const i = _sucInventario[idx];
+        const val = parseFloat(document.getElementById('suc-inv-' + idx).value);
+        if (isNaN(val) || val < 0) { smaToast('Cantidad invalida.', 'warning'); return; }
+        const r = await (await fetch(`/api/admin/sucursales/${_sucActual}/stock`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nombre: i.nombre, stock_actual: val })
+        })).json();
+        if (r.ok) { smaToast(`Stock de ${i.nombre} actualizado a ${val} ${i.unidad_medida}.`, 'success'); cargarSucursales(); }
+        else smaToast('No se pudo guardar: ' + (r.error || ''), 'error');
+    }
+
+    async function moverTrabajador(uid, sucursalId) {
+        if (!sucursalId) return;
+        const r = await (await fetch(`/api/admin/usuarios/${uid}/sucursal`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sucursal_id: sucursalId })
+        })).json();
+        if (r.ok) { smaToast('Trabajador reasignado de sucursal.', 'success'); cargarSucursales(); }
+        else smaToast('No se pudo reasignar: ' + (r.error || ''), 'error');
     }
 
     // Tiempo real: refresca la pestana activa. Evita pisar lo que el admin

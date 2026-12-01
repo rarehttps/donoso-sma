@@ -162,7 +162,7 @@
             try {
                 const d = await (await fetch('/api/almacen/inventario', { cache: 'no-store' })).json();
                 _inventario = d.insumos || [];
-                document.getElementById('count-inv').textContent = `(${_inventario.length})`;
+                document.getElementById('count-inv').textContent = `(${_inventario.length})` + (d.sucursal ? ` · ${d.sucursal}` : ' · general (3 sucursales)');
                 document.getElementById('tbody-inv').innerHTML = _inventario.length
                     ? _inventario.map((i, idx) => {
                         const [txt, cls] = estadoStock(i);

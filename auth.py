@@ -46,6 +46,7 @@ def crear_sesion(usuario: dict) -> str:
         "nombre": usuario["nombre"],
         "rol": usuario["rol"],
         "username": usuario.get("username"),
+        "sucursal_id": usuario.get("sucursal_id"),
     }
     return token
 
