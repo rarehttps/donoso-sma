@@ -1,7 +1,7 @@
 """
 proteccion_datos.py
 -------------------
-Proteccion de datos de SMA Restaurante: CIFRADO EN REPOSO de restaurante.db.
+Proteccion de datos de DonOso SMA: CIFRADO EN REPOSO de restaurante.db.
 
 Que hace
   - Cifra la base completa con SQLCipher 4 (AES-256 por pagina, autenticado con

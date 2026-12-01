@@ -161,7 +161,7 @@ async def gate_auth(request, call_next):
 ruta_base = os.path.dirname(os.path.abspath(__file__))
 templates = Jinja2Templates(directory=os.path.join(ruta_base, "templates"))
 
-# Carpeta opcional para imagenes (logo del restaurante, etc). Si no existe, se crea
+# Carpeta opcional para imagenes (logo de DonOso, etc). Si no existe, se crea
 # vacia y los paneles usan el icono por defecto sin romperse.
 from fastapi.staticfiles import StaticFiles
 ruta_static = os.path.join(ruta_base, "static")
@@ -512,8 +512,8 @@ async def procesar_mensaje(pregunta: str, llm, usuario_id: int | None = None) ->
     # ~7s (una llamada a Llama 3) a ~0ms para estos casos.
     import random
     SALUDOS_RAPIDOS = [
-        "¡Hola! Bienvenido a SMA Restaurante. ¿Que te gustaria pedir? Escribe 'carta' para ver nuestro menu.",
-        "¡Buenas! Soy tu asistente de SMA Restaurante. ¿En que te puedo ayudar?",
+        "¡Hola! Bienvenido a DonOso. ¿Que te gustaria pedir? Escribe 'carta' para ver nuestro menu.",
+        "¡Buenas! Soy tu asistente de DonOso. ¿En que te puedo ayudar?",
         "¡Hola! ¿Listo para ordenar? Puedo mostrarte la carta si escribes 'carta'.",
     ]
 
@@ -668,7 +668,7 @@ async def procesar_mensaje(pregunta: str, llm, usuario_id: int | None = None) ->
             contexto = "\n".join(f"- {p['nombre']} (S/ {p['precio']:.2f})" for p in carta) \
                 or "- (menu no disponible en este momento)"
 
-        prompt_ing = f"""Eres el Agente Mesero de SMA Restaurante, una hamburgueseria peruana. El cliente pregunta por ingredientes o alergenos de nuestros platos.
+        prompt_ing = f"""Eres el Agente Mesero de DonOso, una hamburgueseria peruana. El cliente pregunta por ingredientes o alergenos de nuestros platos.
 
 Informacion REAL de nuestros platos (unica fuente valida, no uses nada fuera de esto):
 {contexto}
@@ -705,7 +705,7 @@ Instrucciones:
         ) or "- No hay insumos por vencer en los proximos 5 dias."
         contexto_historial = "\n".join(f"- {e['texto']}" for e in eventos) or "- Sin eventos historicos relevantes."
 
-        prompt_stock = f"""Eres el Agente Mesero de SMA Restaurante. Un trabajador te pregunta sobre el inventario.
+        prompt_stock = f"""Eres el Agente Mesero de DonOso. Un trabajador te pregunta sobre el inventario.
 
 Datos ACTUALES de stock bajo el minimo:
 {contexto_actual}
@@ -817,7 +817,7 @@ Responde corto, claro y en espanol, usando SOLO la informacion de arriba. No inv
     # Charla libre (saludos, preguntas generales): aqui si usamos el LLM
     # conversacional con la memoria de LangChain.
     historial_texto = _historial_para_llm()
-    prompt_charla = f"""Eres el Agente Mesero de SMA Restaurante, una hamburgueseria peruana.
+    prompt_charla = f"""Eres el Agente Mesero de DonOso, una hamburgueseria peruana.
 
 Historial reciente de la conversacion:
 {historial_texto}
@@ -1009,7 +1009,7 @@ async def api_voz_transcribir(request: Request):
     try:
         platos = await db.obtener_platos_disponibles()
         nombres = ", ".join(str(p) for p in platos)
-        contexto = f"Pedido en la hamburgueseria. Carta: {nombres}." if nombres else ""
+        contexto = f"Pedido en la hamburgueseria DonOso. Carta: {nombres}." if nombres else ""
     except Exception:
         contexto = ""
     try:
@@ -1398,7 +1398,7 @@ async def api_export_anulados_excel(dias: int = 3):
         ("motivo_anulacion", "Motivo"),
     ]
     contenido = export_excel.construir_libro([("Anulados", columnas, filas)])
-    return _respuesta_excel(contenido, "anulados_sma.xlsx")
+    return _respuesta_excel(contenido, "anulados_donoso.xlsx")
 
 
 @app.get("/api/export/excel")
@@ -1464,7 +1464,7 @@ async def api_export_excel():
         ], insumos),
     ]
     contenido = export_excel.construir_libro(hojas)
-    return _respuesta_excel(contenido, "reporte_sma.xlsx")
+    return _respuesta_excel(contenido, "reporte_donoso.xlsx")
 
 
 # ==================================================================
@@ -1823,7 +1823,7 @@ async def api_admin_menu_plantilla(request: Request):
         {"categoria": "Bebidas", "nombre": "Ejemplo Gaseosa", "descripcion": "500ml", "precio": 6.0, "disponible": 1},
     ]
     contenido = export_excel.construir_libro([("Menu", columnas, ejemplo)])
-    return _respuesta_excel(contenido, "plantilla_menu_sma.xlsx")
+    return _respuesta_excel(contenido, "plantilla_menu_donoso.xlsx")
 
 
 # ---- Gestion de usuarios (delegar permisos) ----

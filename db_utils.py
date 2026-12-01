@@ -224,7 +224,7 @@ async def listar_usuarios() -> list[dict]:
 
 async def sembrar_usuarios_demo():
     """Crea trabajadores de ejemplo si la tabla esta vacia (uno por rol).
-    Para el despliegue real en el restaurante, edita los nombres desde el panel
+    Para el despliegue real en DonOso, edita los nombres desde el panel
     de la BD o reemplazalos aqui con los trabajadores reales."""
     async with aiosqlite.connect(DB_PATH) as db:
         cur = await db.execute("SELECT COUNT(*) FROM usuarios")

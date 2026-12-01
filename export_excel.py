@@ -2,7 +2,7 @@
 export_excel.py
 ----------------
 Genera archivos Excel (.xlsx) reales a partir de los datos del sistema,
-con encabezados con el color de SMA Restaurante, anchos automaticos y fila fija.
+con encabezados con el color de DonOso, anchos automaticos y fila fija.
 
 Requiere openpyxl:
     pip install openpyxl
@@ -13,7 +13,7 @@ anulados por separado desde el panel de Caja.
 """
 import io
 
-AMBAR = "B45309"   # amber-700, encabezado SMA Restaurante
+AMBAR = "B45309"   # amber-700, encabezado DonOso
 
 
 def openpyxl_disponible() -> bool:

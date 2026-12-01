@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Monitor — SMA Restaurante</title>
+    <title>Monitor — DonOso SMA</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
@@ -630,7 +630,7 @@ function notificarAlertas(alertas) {
             const tipo = a.severidad === 'critico' ? 'critico' : 'warning';
             smaToast(`Actual: ${a.valor_actual} · Umbral: ${a.umbral}`, tipo, a.titulo, 8000);
             if (_notifNavegador && 'Notification' in window && Notification.permission === 'granted') {
-                new Notification('SMA — ' + a.titulo, { body: `Actual: ${a.valor_actual} · Umbral: ${a.umbral}` });
+                new Notification('DonOso — ' + a.titulo, { body: `Actual: ${a.valor_actual} · Umbral: ${a.umbral}` });
             }
         }
     }
