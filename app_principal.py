@@ -467,7 +467,51 @@ async def _validar_estres_con_ia(lectura_id: int, texto: str, nivel_lexico: str)
         print(f"[Estres] Aviso: no se pudo validar con IA la lectura #{lectura_id}: {e}")
 
 
-async def procesar_mensaje(pregunta: str, llm, usuario_id: int | None = None) -> str:
+NOMBRE_AGENTE_POR_ROL = {"cocinero": "Agente Cocina", "almacenero": "Agente Almacen", "cajero": "Agente Caja"}
+ROL_LEGIBLE = {"mesero": "mesero", "cocinero": "cocinero", "almacenero": "almacenero", "cajero": "cajero", "admin": "administrador"}
+
+RESPUESTA_CRISIS = (
+    "Siento mucho que te sientas asi y gracias por decirlo. Lo que cuentas es importante y no tienes "
+    "que pasarlo solo/a. Por favor, habla ahora mismo con tu supervisor o con alguien de confianza que "
+    "este cerca. En el Peru puedes llamar gratis a la Linea 113, opcion 5 (salud mental, MINSA), a "
+    "cualquier hora. Si sientes que estas en peligro, llama al 106 (SAMU) o acude a emergencias.")
+
+RESPUESTAS_APOYO = [
+    "Lamento que estes pasando un mal momento. Si puedes, tomate unos minutos de pausa: un poco de agua "
+    "y respirar con calma ayudan. Aqui sigo para lo que necesites del trabajo.",
+    "Gracias por contarmelo; es normal sentirse asi en un turno pesado. Si te es posible, haz una pausa corta "
+    "y no dudes en pedir apoyo a tu equipo. Yo te ayudo con lo que necesites.",
+]
+
+
+async def _responder_malestar(pregunta: str, rol: str | None, grave: bool) -> str:
+    """Respuesta empatica cuando un trabajador cuenta que se siente mal.
+    Las senales graves reciben un texto fijo y seguro (no se deja al LLM).
+    Para el resto, el LLM local redacta una respuesta breve; si no responde,
+    se usa un texto de apoyo predefinido."""
+    if grave:
+        return RESPUESTA_CRISIS
+    agente = NOMBRE_AGENTE_POR_ROL.get(rol or "", "Agente Mesero")
+    puesto = ROL_LEGIBLE.get(rol or "", "trabajador")
+    prompt = f"""Eres el {agente} del restaurante DonOso: un asistente que acompana al personal en su turno.
+Un {puesto} del restaurante te escribio esto sobre como se siente: "{pregunta}"
+
+Responde en espanol, en 2 o 3 oraciones, con calidez y sin juzgar:
+- Reconoce como se siente.
+- Sugiere algo breve y concreto para el turno (una pausa corta, tomar agua, respirar, pedir apoyo al equipo).
+- Ofrece ayudarle con su trabajo.
+No des diagnosticos ni consejos medicos, no hables de pedidos, de la carta ni de ventas, y no uses listas."""
+    try:
+        texto = (await asyncio.to_thread(invocar_llm, llm_global, prompt)).strip().strip('"')
+        if texto:
+            return texto
+    except Exception as e:
+        print(f"[Mesero] Aviso: no se pudo generar la respuesta de apoyo con el LLM: {e}")
+    import random
+    return random.choice(RESPUESTAS_APOYO)
+
+
+async def procesar_mensaje(pregunta: str, llm, usuario_id: int | None = None, rol: str | None = None) -> str:
     global historial_conversacion, pedido_actual_id
 
     # Analisis de estres: se registra SIEMPRE, en paralelo, sin afectar
@@ -525,6 +569,14 @@ async def procesar_mensaje(pregunta: str, llm, usuario_id: int | None = None) ->
     # CIERRE (respuesta instantanea, sin LLM): el cliente confirma que no
     # quiere agregar nada mas. Antes esto caia en agregar_pedido y disparaba
     # una llamada innecesaria al LLM ademas de una respuesta confusa.
+    # MALESTAR DEL TRABAJADOR: respuesta empatica (la deteccion de estres con IA
+    # ya registro la lectura y su emocion; aqui solo se responde con apoyo).
+    if intencion in ("malestar", "malestar_grave"):
+        respuesta_ia = await _responder_malestar(pregunta, rol, grave=(intencion == "malestar_grave"))
+        monitor.registrar_actividad_agente("mesero", "Respondio con apoyo a un trabajador que expreso malestar", "")
+        _guardar_turno(pregunta, respuesta_ia)
+        return respuesta_ia
+
     if intencion == "cierre":
         if pedido_actual_id is not None:
             respuesta_ia = (
@@ -975,7 +1027,7 @@ async def chat(request: Request, pregunta: str, usuario_id: int | None = None):
     sesion = _usuario_actual(request)
     uid = sesion["id"] if sesion else usuario_id
     async with _turno_chat:
-        respuesta = await procesar_mensaje(pregunta, llm_global, usuario_id=uid)
+        respuesta = await procesar_mensaje(pregunta, llm_global, usuario_id=uid, rol=sesion.get("rol") if sesion else None)
     return {"respuesta": respuesta}
 
 

@@ -77,6 +77,23 @@ FRASES_DISPONIBILIDAD = ("suficiente", "alcanza", "alcanzan", "alcance", "da par
                          "hay insumos para", "hay ingredientes para", "tenemos ingredientes",
                          "tenemos insumos", "cuantas porciones", "para cuantos")
 
+# MALESTAR DEL TRABAJADOR: cuando alguien cuenta que se siente mal, el agente
+# responde con empatia (y no como si fuera un pedido o una charla con un cliente).
+# FRASES_CRISIS son senales graves: reciben una respuesta fija y segura.
+FRASES_CRISIS = ("no quiero vivir", "quitarme la vida", "suicid", "matarme", "hacerme dano",
+                 "no vale la pena vivir", "desaparecer para siempre")
+FRASES_MALESTAR = ("me siento mal", "me siento triste", "me siento cansad", "me siento agotad",
+                   "me siento fatal", "me siento solo", "me siento sola", "no me siento bien",
+                   "estoy mal", "estoy triste", "estoy cansad", "estoy agotad", "estoy estresad",
+                   "estoy agobiad", "estoy abrumad", "estoy desanimad", "estoy deprimid", "estoy ansios",
+                   "estoy preocupad", "estoy harto", "estoy harta", "mal dia", "dia dificil", "dia pesado",
+                   "dia horrible", "pesimo dia", "no doy mas", "no puedo mas", "ya no aguanto",
+                   "tengo pena", "tengo ansiedad", "tengo estres", "me duele la cabeza", "quiero llorar")
+# Variantes con intensificador: "estoy muy cansado", "me siento bien triste", "ando super estresada"
+_RE_MALESTAR = re.compile(
+    r"\b(estoy|me siento|ando|sigo|me encuentro)\s+(muy\s+|bien\s+|super\s+|tan\s+|demasiado\s+|un poco\s+|algo\s+|bastante\s+)?"
+    r"(mal\b|triste|cansad|agotad|estresad|agobiad|abrumad|desanimad|deprimid|ansios|preocupad|hart[oa]|fatal|reventad|molid)")
+
 FRASES_CIERRE = (
     "no quiero agregar", "no quiero nada", "no deseo agregar", "no deseo nada",
     "no agregues", "no agregar", "no gracias", "nada mas gracias",
@@ -109,6 +126,12 @@ def detectar_intencion(texto: str) -> str:
     # Debe ir PRIMERO para no caer en agregar_pedido (que dispararia el LLM).
     if any(f in t for f in FRASES_CIERRE):
         return "cierre"
+
+    # Malestar del trabajador (antes que cualquier pedido o consulta)
+    if any(f in t for f in FRASES_CRISIS):
+        return "malestar_grave"
+    if any(f in t for f in FRASES_MALESTAR) or _RE_MALESTAR.search(t):
+        return "malestar"
 
     # Consultas del personal al agente (ventas del dia / disponibilidad de insumos)
     if any(f in t for f in FRASES_VENTAS):
