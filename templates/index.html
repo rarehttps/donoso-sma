@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Mesero - DonOso SMA</title>
+    {% set _rol_chat = usuario.rol if (usuario is defined and usuario) else 'mesero' %}
+    {% set nombre_agente = {'cocinero': 'Agente Cocina', 'almacenero': 'Agente Almacén', 'cajero': 'Agente Caja'}.get(_rol_chat, 'Agente Mesero') %}
+    <title>{{ 'Mesero' if nombre_agente == 'Agente Mesero' else nombre_agente }} - DonOso SMA</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
 </head>
@@ -13,7 +15,7 @@
 
     <main class="flex-grow overflow-y-auto p-6 space-y-4" id="chat-box">
         <div class="bg-stone-900 p-4 rounded-lg max-w-2xl border-l-4 border-amber-500">
-            <p class="text-amber-400 font-bold">Agente Mesero:</p>
+            <p class="text-amber-400 font-bold">{{ nombre_agente }}:</p>
             <p>¡Hola! Soy tu asistente inteligente. Puedo tomar pedidos, consultar el inventario o ayudarte con lo que necesites. ¿Qué deseas hacer hoy?</p>
         </div>
     </main>
@@ -39,15 +41,17 @@
                 <p class="text-orange-400 font-bold">Tú:${icono}</p><p>${texto}</p></div>`;
         }
 
+        const NOMBRE_AGENTE = {{ nombre_agente | tojson }};
+
         function burbujaAgente(texto) {
             const html = texto.replace(/\n/g, '<br>');
             return `<div class="bg-stone-900 p-4 rounded-lg max-w-2xl border-l-4 border-amber-500">
-                <p class="text-amber-400 font-bold">Agente Mesero:</p><p>${html}</p></div>`;
+                <p class="text-amber-400 font-bold">${NOMBRE_AGENTE}:</p><p>${html}</p></div>`;
         }
 
         function burbujaCargando() {
             return `<div id="loading-bubble" class="bg-stone-900 p-4 rounded-lg max-w-2xl border-l-4 border-amber-500/50">
-                <p class="text-amber-400 font-bold">Agente Mesero:</p>
+                <p class="text-amber-400 font-bold">${NOMBRE_AGENTE}:</p>
                 <p class="text-stone-500"><i class="fa-solid fa-spinner fa-spin mr-2"></i>Pensando...</p></div>`;
         }
 

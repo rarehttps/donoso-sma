@@ -140,7 +140,12 @@
           ('monitor', '/monitor', 'fa-wave-square',     'Monitor'),
           ('admin',   '/admin',   'fa-user-shield',     'Admin')
         ] %}
+        {# La pestaña del chat (ruta '/') se nombra segun quien entra: el mesero
+           ve "Mesero"; los demas roles ven al agente de su area. #}
+        {% set _rol_nav = usuario.rol if (usuario is defined and usuario) else 'mesero' %}
+        {% set _titulo_chat = {'cocinero': 'Agente Cocina', 'almacenero': 'Agente Almacén', 'cajero': 'Agente Caja'}.get(_rol_nav, 'Mesero') %}
         {% for clave, ruta, icono, titulo in enlaces %}
+          {% if clave == 'mesero' %}{% set titulo = _titulo_chat %}{% endif %}
           {% if clave in _paneles %}
           {% if clave == pagina %}
             <a href="{{ ruta }}" aria-current="page"
